@@ -204,6 +204,7 @@ body #steer{bottom:calc(212px + env(safe-area-inset-bottom))}
       <h2>実機のライトへ出す（DMX）</h2>
       <div class="row"><button id="dmxBtn" class="wide" aria-pressed="false">ライトバー1を実機に出す</button></div>
       <p id="dmxNow" class="sub2" role="status"></p>
+      <p id="dmxNote" class="sub2" hidden>ライトにつないだパソコンで start.bat を起動してから押します。ほかのパソコンやスマートフォンでは動きません。</p>
     </div>
     </div><div class="tabp" data-tab="look" hidden>
     <h2>小道具の見た目</h2>
@@ -1709,6 +1710,9 @@ applyInflate(); setInflate(true);
    いまはライトバー1 → NEEWER TL60 RGB（アドレス1）だけ。チャンネルの意味は実機で手探りした暫定の対応：
    1番=0、2番=50（色を選べる光り方）、3番=暗さ（0が明るい）、4番=色相（70目盛りで一周・逆回り）、5番=白さ */
 const DMX_LOCAL = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+// サイト版（GitHub Pages）でも、同じパソコンで中継プログラム（start.bat）が動いていれば、そこへ送れる。毎回、押したときだけ出す。
+const DMX_SITE = !DMX_LOCAL && !window.claude && location.protocol === 'https:' && location.hostname.endsWith('.github.io');
+const DMX_OK = DMX_LOCAL || DMX_SITE, DMX_URL = DMX_LOCAL ? '/dmx' : 'http://localhost:8765/dmx';
 const dmxBtn = document.getElementById('dmxBtn'), dmxNow = document.getElementById('dmxNow');
 const dmx = { on: false, last: '', sentAt: 0, busy: false, fail: 0 };
 function dmxValues() {
@@ -1717,17 +1721,18 @@ function dmxValues() {
   const hue = ((s.h % 360) + 360) % 360, sat = Math.max(0, Math.min(1, s.s / 100));
   return [0, 50, Math.round((1 - b) * 255), Math.round((360 - hue) % 360 / 360 * 70) % 70, Math.round((1 - sat) * 255)];
 }
-function setDmx(on) { dmx.on = !!on && DMX_LOCAL; misc.dmx = dmx.on; dmxBtn.setAttribute('aria-pressed', dmx.on); dmxBtn.textContent = dmx.on ? 'ライトバー1を実機に出している（押すと止める）' : 'ライトバー1を実機に出す'; dmx.last = ''; if (!dmx.on) dmxNow.textContent = '止めています。'; }
+function setDmx(on) { dmx.on = !!on && DMX_OK; if (DMX_LOCAL) misc.dmx = dmx.on; dmxBtn.setAttribute('aria-pressed', dmx.on); dmxBtn.textContent = dmx.on ? 'ライトバー1を実機に出している（押すと止める）' : 'ライトバー1を実機に出す'; dmx.last = ''; if (!dmx.on) dmxNow.textContent = '止めています。'; }
 function dmxStep() {
   if (!dmx.on || dmx.busy) return; const v = dmxValues(), sig = v.join(','), now = performance.now();
   if (sig === dmx.last ? now - dmx.sentAt < 1000 : now - dmx.sentAt < 90) return;       // 変わったら最短0.09秒おき、同じなら1秒おきに送り直す
   dmx.last = sig; dmx.sentAt = now; dmx.busy = true;
-  fetch('/dmx', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-PTC2': '1' }, body: JSON.stringify({ universe: 0, start: 1, values: v }) })
+  fetch(DMX_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-PTC2': '1' }, body: JSON.stringify({ universe: 0, start: 1, values: v }) })
     .then(r => { if (!r.ok) throw 0; dmx.fail = 0; dmxNow.textContent = `送っている値（1〜5番）：${v.join(' / ')}`; })
-    .catch(() => { dmx.fail++; dmxNow.textContent = '中継プログラムに届きません。黒い窓（ptc2-dmx）が開いているか確かめてください。'; })
+    .catch(() => { dmx.fail++; dmxNow.textContent = DMX_SITE ? 'このパソコンの中継プログラムに届きません。start.bat の黒い窓（ptc2-dmx）が開いているか、ブラウザがこのサイトに「ローカル ネットワークへのアクセス」を許可しているか確かめてください。' : '中継プログラムに届きません。黒い窓（ptc2-dmx）が開いているか確かめてください。'; })
     .finally(() => { dmx.busy = false; });
 }
-if (DMX_LOCAL) { document.getElementById('dmxBox').hidden = false; dmxBtn.addEventListener('click', () => { setDmx(!dmx.on); saveMisc(); }); }
+if (DMX_OK) { document.getElementById('dmxBox').hidden = false; dmxBtn.addEventListener('click', () => { setDmx(!dmx.on); saveMisc(); });
+  if (DMX_SITE) document.getElementById('dmxNote').hidden = false; }
 
 /* ---------- 設定のタブ（タイムラインのトラックと同じ分け方） ---------- */
 const tabBtns = [...document.querySelectorAll('#tabs button')];
